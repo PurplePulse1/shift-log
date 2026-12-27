@@ -122,6 +122,21 @@
       lastBackup: isDate(d.lastBackup) ? d.lastBackup : null };
   }
 
-  const api = { toDays, fromDays, addDays, weekday, isDate, span, paid, overlaps, ended, periodFor, rateOn, entries, totals, payslipFor, compare, reviseUsual, parseHours, parsePounds, readBackup };
+  const clock = (m) => { const h = Math.floor(m / 60), n = m % 60; return (h % 12 || 12) + (n ? "." + String(n).padStart(2, "0") : "") + (h < 12 ? "am" : "pm"); };
+
+  // Shifts still to confirm, in this pay period and the one before.
+  function waiting(data, now) {
+    const p = periodFor(data.periodStart, now.date), before = periodFor(data.periodStart, addDays(p.start, -1));
+    return [...entries(data, before, now), ...entries(data, p, now)].filter((e) => e.state === "confirm");
+  }
+
+  // A small shared store: notifications can't read the app's own saved data.
+  const open = () => new Promise((ok, no) => { const r = indexedDB.open("shift-log", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const kv = async (mode, fn) => { const db = await open(); try { return await new Promise((ok, no) => { const t = db.transaction("kv", mode), r = fn(t.objectStore("kv")); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); } finally { db.close(); } };
+  let queue = Promise.resolve(); // one write at a time, so an older save can't land on top of a newer one
+  const store = (k, v) => (queue = queue.then(() => kv("readwrite", (s) => s.put(v, k))).catch(() => {}));
+  const recall = (k) => kv("readonly", (s) => s.get(k)).catch(() => null);
+
+  const api = { clock, waiting, store, recall, toDays, fromDays, addDays, weekday, isDate, span, paid, overlaps, ended, periodFor, rateOn, entries, totals, payslipFor, compare, reviseUsual, parseHours, parsePounds, readBackup };
   if (typeof module !== "undefined") module.exports = api; else root.Calc = api;
 })(typeof self !== "undefined" ? self : this);

@@ -11,7 +11,7 @@
   const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const now = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, min: d.getHours() * 60 + d.getMinutes() }; };
   const today = () => now().date;
-  const clock = (m) => { const h = Math.floor(m / 60), n = m % 60; return (h % 12 || 12) + (n ? "." + String(n).padStart(2, "0") : "") + (h < 12 ? "am" : "pm"); };
+  const clock = C.clock;
   const field = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
   const mins = (t) => (/^\d\d:\d\d/.test(t) ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : null);
   const hrs = (m) => { const h = Math.floor(m / 60), n = m % 60; return h && n ? `${h}h ${n}m` : h ? `${h}h` : `${n}m`; };
@@ -30,10 +30,11 @@
     damaged = !!raw && !data;
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(data)); return true; }
+    try { localStorage.setItem(KEY, JSON.stringify(data)); C.store("data", JSON.stringify(data)); return true; }
     catch { toast("Couldn't save. Your phone's storage may be full or blocked."); return false; }
   }
   load();
+  C.store("data", data ? JSON.stringify(data) : ""); // a copy the reminder notification can read
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   let tab = "shifts", at = today(), skipInstall = false, installPrompt = null, draft = null;
@@ -153,6 +154,7 @@
       <h2>Hourly rate</h2>${rates.map((r) => `<button class="card line" data-do="rate" data-from="${r.from}"><span><strong>${money(r.pence)}</strong> an hour</span><span class="soft small">from ${day(r.from, true)}</span></button>`).join("")}
       <button class="btn wide" data-do="rate">${rates.length ? "Add a pay rise" : "Add your hourly rate"}</button>
       <h2>Pay periods</h2><button class="card line" data-do="start"><span><strong>First pay period started</strong><br><span class="soft">Every 4 weeks from this date</span></span><span>${day(data.periodStart, true)}</span></button>
+      ${reminderSection()}
       <h2>Backup</h2><p class="soft small">Your shifts are saved only on this phone. If you lose it or delete the app, a backup is the only way to get them back.</p>
       <p style="margin:.5rem 0 .75rem">Last backup: <strong>${data.lastBackup ? day(data.lastBackup, true) : "never"}</strong></p>
       <div class="acts" style="margin:0"><button class="btn main" data-do="backup">Save a backup</button><button class="btn" data-do="restore">Restore</button></div>`;
@@ -285,6 +287,53 @@
     });
   }
 
+  // ---------- reminders ----------
+  // The code tells the reminder sender where this phone is and when usual shifts finish. Nothing else.
+  const PUSH_KEY = "BKDKJqqxBipMGSlYvvE3hl8T14th-cIkX8p7kOuxJxVWfLGmCNpOFuwtvwrXi-WVmaxB7riidio50-F3AYQyyZw", RKEY = "shift-log-reminders";
+  const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  let reminder = null, lastNudge = "";
+  try { reminder = JSON.parse(localStorage.getItem(RKEY)); } catch { /* none */ }
+  const finishes = () => [...new Set(live().map((u) => { const e = u.start + C.span(u); return JSON.stringify([(u.weekday + (e >= 1440 ? 1 : 0)) % 7, e % 1440]); }))].sort().map((x) => JSON.parse(x));
+  const setReminder = (v) => { reminder = v; try { if (v) localStorage.setItem(RKEY, JSON.stringify(v)); else localStorage.removeItem(RKEY); } catch { /* storage blocked */ } };
+  const stale = () => !!reminder && JSON.stringify(reminder.t) !== JSON.stringify(finishes());
+  const codeText = () => "Shift Log reminder code: SL1." + btoa(JSON.stringify(reminder)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  async function checkReminder() {
+    lastNudge = (await C.recall("nudge")) || "";
+    if (reminder && canPush()) {
+      const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+      if (!sub || sub.endpoint !== reminder.e || Notification.permission !== "granted") setReminder(null);
+    }
+    if (tab === "settings" && data && !sheet.open) render();
+  }
+  async function remindOn() {
+    if (!live().length) { toast("Add a usual shift first."); return; }
+    try {
+      if ((await Notification.requestPermission()) !== "granted") { toast("Notifications are blocked. Allow them for Shift Log in your phone's settings."); return; }
+      const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription();
+      if (old) await old.unsubscribe();
+      const raw = Uint8Array.from(atob(PUSH_KEY.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+      setReminder({ e: sub.endpoint, t: finishes() }); render(); toast("Now send the code");
+    } catch { toast("Couldn't turn on reminders. Check your signal and try again."); }
+  }
+  async function remindOff() {
+    try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch { /* already gone */ }
+    setReminder(null); render(); toast("Reminders turned off");
+  }
+  async function remindSend() {
+    if (stale()) { setReminder({ e: reminder.e, t: finishes() }); render(); }
+    send(null, codeText(), "Shift Log reminders");
+  }
+  function reminderSection() {
+    const intro = '<h2>Reminders</h2><p class="soft small" style="margin-bottom:.75rem">Get a notification after each usual shift, asking you to confirm it.</p>';
+    if (iOS && !standalone()) return intro + '<p class="empty soft">Open Shift Log from its Home Screen icon to turn these on.</p>';
+    if (!canPush()) return intro + '<p class="empty soft">This phone or browser can\'t get reminders. On an iPhone you need iOS 16.4 or later.</p>';
+    if (!reminder) return intro + '<button class="btn main wide" data-do="remindon">Turn on reminders</button>';
+    return intro + `${stale() ? '<p class="warn" style="margin:0 0 .75rem">Your usual shifts have changed. Send a new code so reminders come at the right time.</p>' : ""}
+      <p style="margin-bottom:.75rem">${lastNudge ? `Last reminder: <strong>${esc(lastNudge)}</strong>` : "Send this code to whoever set up the app for you. Reminders start once they've added it."}</p>
+      <div class="acts" style="margin:0"><button class="btn ${lastNudge && !stale() ? "" : "main"}" data-do="remindsend">${stale() ? "Send new code" : "Send code"}</button><button class="btn" data-do="remindoff">Turn off</button></div>`;
+  }
+
   // ---------- sharing and backup ----------
   async function send(name, text, title) {
     const f = name && new File([text], name, { type: "application/json" });
@@ -330,6 +379,7 @@
     worked(b) { const e = view().list.find((x) => x.key === b.dataset.key); if (e) change("Recorded", () => putShift(e, { status: "worked" })); },
     usual(b) { if (!data) keepDraft(); editUsual(b.dataset.i === undefined ? undefined : +b.dataset.i); },
     rate(b) { editRate(b.dataset.from); }, start: editStart, backup, share: shareCheck,
+    remindon: remindOn, remindoff: remindOff, remindsend: remindSend,
     restore() { file.click(); },
     clearslip() { const p = view().period; change("Payslip figures removed", () => { data.payslips = data.payslips.filter((x) => !(x.start >= p.start && x.start <= p.end)); }); },
     skip() { skipInstall = true; render(); scrollTo(0, 0); },
@@ -369,6 +419,15 @@
     render();
   });
   addEventListener("storage", (e) => { if (e.key === KEY) { load(); render(); } });
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+    navigator.serviceWorker.addEventListener("message", (e) => { // a reminder was tapped
+      if (!data || sheet.open || !e.data || !C.isDate(e.data.confirm)) return;
+      tab = "shifts"; at = e.data.confirm; render(); scrollTo(0, 0);
+    });
+  }
+  const from = new URLSearchParams(location.search).get("confirm");
+  if (C.isDate(from)) { at = from; history.replaceState(null, "", "./"); }
   render();
+  checkReminder().catch(() => {});
 })();

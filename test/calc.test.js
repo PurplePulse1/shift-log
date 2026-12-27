@@ -65,3 +65,6 @@ test("backups", () => {
   a.equal(C.readBackup("{}"), null); a.equal(C.readBackup("nope"), null);
   a.equal(C.readBackup(JSON.stringify({ ...d, usual: [{ ...d.usual[0], id: "<img>" }] })), null);
 });
+test("shifts waiting, including last period's", () => {
+  a.equal(C.waiting(base(), now).length, 13); a.equal(C.clock(0) + C.clock(750), "12am12.30pm");
+});
