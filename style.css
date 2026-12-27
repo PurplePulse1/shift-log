@@ -31,8 +31,9 @@ p { text-wrap: pretty; }
 .hero .big { font-size: 3rem; line-height: 1; font-weight: 700; letter-spacing: -.035em; }
 .hero .big small { font-size: 1.375rem; letter-spacing: 0; font-weight: 600; }
 .hero .row { display: flex; justify-content: space-between; gap: 1rem; align-items: end; }
-.hero .row > div:last-child { text-align: right; }
-.hero .pay { font-size: 1.375rem; font-weight: 650; line-height: 1.1; }
+.hero .pay { font-size: 2.25rem; font-weight: 700; line-height: 1.15; letter-spacing: -.025em; }
+.hero .topay { margin-top: .875rem; padding-top: .75rem; border-top: 1px solid #2F6B68; }
+.hero .addrate { margin-top: 1rem; background: #fff; color: #0F4C4A; }
 .hero span { color: #C3DEDA; font-size: .875rem; }
 .hero p { margin-top: .875rem; padding-top: .75rem; border-top: 1px solid #2F6B68; font-size: .9375rem; }
 

@@ -82,6 +82,14 @@
       <button data-do="next" aria-label="Later pay period" ${later ? "" : "disabled"}>›</button></div>`;
   }
 
+  // Expected pay for the shifts confirmed so far, and how it was worked out.
+  function payLine(t, list) {
+    if (t.pence === null) return `<button class="btn wide addrate" data-do="rate">Add your hourly rate to see your pay</button>`;
+    const used = [...new Set(list.filter((e) => e.state === "worked").map((e) => C.rateOn(data.rates, e.date)))];
+    const how = used.length === 1 ? `${hrs(t.minutes)} at ${money(used[0])} an hour, before tax` : used.length ? "Before tax, including your pay rise" : "Before tax";
+    return `<div class="topay"><span>Expected pay to date</span><div class="pay">${money(t.pence)}</div><span>${how}</span></div>`;
+  }
+
   // ---------- screens ----------
   function shiftsScreen() {
     const { period, list, t } = view(), g = (s) => list.filter((e) => e.state === s);
@@ -89,8 +97,9 @@
     const h = Math.floor(t.minutes / 60), m = t.minutes % 60;
     return `${periodNav(period)}
       <section class="hero"><div class="row"><div><span>Hours worked</span><div class="big">${h}<small>h</small>${m ? ` ${m}<small>m</small>` : ""}</div></div>
-      ${t.pence === null ? "" : `<div><span>Before tax</span><div class="pay">${money(t.pence)}</div></div>`}</div>
-      <p>${todo.length ? `${plural(todo.length, "shift")} to confirm` : t.worked ? `${plural(t.worked, "shift")} recorded, nothing to confirm` : "Nothing to confirm yet"}</p></section>
+      </div>
+      ${payLine(t, list)}
+      <p>${todo.length ? `${plural(todo.length, "shift")} to confirm, not counted yet` : t.worked ? `${plural(t.worked, "shift")} recorded, nothing to confirm` : "Nothing to confirm yet"}</p></section>
       ${todo.length ? `<h2>Did you work these?</h2>${todo.map(card).join("")}` : ""}
       ${next.length ? `<h2>Coming up</h2>${next.map(card).join("")}` : ""}
       ${done.length ? `<h2>Recorded</h2>${done.map(card).join("")}` : ""}
@@ -110,7 +119,7 @@
       <tr><th>Difference</th><td>${sign(c.minutes, hrs)}</td>${pay ? `<td>${sign(c.pence, money)}</td>` : ""}</tr></tbody></table></section>`;
   }
   function payslipScreen() {
-    const { period, t, slip } = view(), open = period.end >= today();
+    const { period, list, t, slip } = view(), open = period.end >= today();
     const cur = C.periodFor(data.periodStart, today()).start, past = [];
     for (let s = C.addDays(cur, -28); s >= data.periodStart && past.length < 60; s = C.addDays(s, -28)) {
       const p = { start: s, end: C.addDays(s, 27) }, tt = C.totals(C.entries(data, p, now()), data.rates), ps = C.payslipFor(data.payslips, p);
@@ -120,7 +129,7 @@
       past.push(`<button class="card line" data-do="goto" data-start="${s}"><span><strong>${day(s)} – ${day(p.end, true)}</strong><br><span class="soft small">${hrs(tt.minutes)} logged</span></span><span class="tag ${cls}">${word}</span></button>`);
     }
     return `${periodNav(period)}
-      ${slip ? verdict(t, slip) : `<section class="hero"><span>You logged</span><div class="row"><div class="big">${hrs(t.minutes)}</div>${t.pence === null ? "" : `<div class="pay">${money(t.pence)}</div>`}</div></section>`}
+      ${slip ? verdict(t, slip) : `<section class="hero"><span>You logged</span><div class="big">${hrs(t.minutes)}</div>${payLine(t, list)}</section>`}
       ${t.toConfirm ? `<p class="warn">${plural(t.toConfirm, "shift")} still to confirm, so your logged hours may be too low. <button class="btn wide" data-do="toshifts" style="margin-top:.625rem">Confirm shifts</button></p>` : ""}
       ${open ? `<p class="warn">This pay period runs until ${full(period.end)}. Check the payslip once it's finished.</p>` : ""}
       <form data-form="payslip" novalidate><h2>From your payslip</h2>
