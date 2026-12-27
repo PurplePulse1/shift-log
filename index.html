@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Shift Log</title>
+<meta name="description" content="Log your shifts and check them against your payslip.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#E9EFED" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B1D1C" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Shift Log">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<nav id="tabs" hidden aria-label="Main"></nav>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file" accept=".json,application/json" hidden aria-label="Choose a backup file">
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
