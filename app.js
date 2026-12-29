@@ -62,7 +62,7 @@
   function greet() {
     const old = $("#hello"); if (old) old.remove();
     const el = document.createElement("div");
-    el.id = "hello"; el.setAttribute("role", "status"); el.textContent = "Hello - Slow Coach";
+    el.id = "hello"; el.setAttribute("role", "status"); el.textContent = "Hello - Taylor Jarrett";
     document.body.append(el);
     setTimeout(() => el.remove(), 2500);
   }

@@ -1,6 +1,6 @@
 // Keeps the app working with no signal. Change VERSION whenever any file changes.
 importScripts("calc.js");
-const VERSION = "shift-log-6";
+const VERSION = "shift-log-7";
 const FILES = ["./", "style.css", "calc.js", "app.js", "font.woff2", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
