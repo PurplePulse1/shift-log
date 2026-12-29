@@ -58,6 +58,15 @@
     toast(text, () => { data = JSON.parse(before); save(); render(); });
   }
 
+  // A hello each time the app is opened, or come back to after 5 minutes. Taps go straight through it.
+  function greet() {
+    const old = $("#hello"); if (old) old.remove();
+    const el = document.createElement("div");
+    el.id = "hello"; el.setAttribute("role", "status"); el.textContent = "Hello - Slow Coach";
+    document.body.append(el);
+    setTimeout(() => el.remove(), 2500);
+  }
+
   // ---------- pieces ----------
   function bar(s) { // the day from 6am to midnight
     const from = Math.max(0, (s.start - 360) / 1080), to = Math.min(1, (s.start + C.span(s) - 360) / 1080);
@@ -412,8 +421,9 @@
 
   addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; if (!data && !skipInstall) render(); });
   // Coming back to the app later: refresh, so shifts that have finished are ready to confirm. Never while something is being typed.
-  let seen = today();
+  let seen = today(), left = 0;
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 300000 && !sheet.open) greet();
     if (document.hidden || !data || sheet.open || /INPUT/.test((document.activeElement || {}).tagName || "")) return;
     if (seen !== today()) { if (at === seen) at = today(); seen = today(); }
     render();
@@ -429,5 +439,6 @@
   const from = new URLSearchParams(location.search).get("confirm");
   if (C.isDate(from)) { at = from; history.replaceState(null, "", "./"); }
   render();
+  greet();
   checkReminder().catch(() => {});
 })();

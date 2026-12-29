@@ -96,3 +96,6 @@ dialog h1 { font-size: 1.375rem; }
 #toast button { min-height: 2.5rem; padding: 0 1rem; font-weight: 700; text-decoration: underline; }
 ol { padding-left: 1.25rem; margin-top: 1rem; display: grid; gap: .625rem; }
 .logo { width: 4.5rem; border-radius: 1.125rem; display: block; margin: 1rem 0; }
+
+#hello { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 1.5rem; text-align: center; pointer-events: none; background: #0F4C4A; color: #fff; font-size: 2.75rem; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; text-wrap: balance; animation: hello .4s 2.1s forwards; }
+@keyframes hello { to { opacity: 0; } }
