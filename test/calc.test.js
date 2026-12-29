@@ -68,3 +68,28 @@ test("backups", () => {
 test("shifts waiting, including last period's", () => {
   a.equal(C.waiting(base(), now).length, 13); a.equal(C.clock(0) + C.clock(750), "12am12.30pm");
 });
+
+const X = (id, date, start, end, x) => ({ id, date, start, end, brk: 0, status: "worked", note: "", usualId: null, usualDate: null, ...x });
+const N = C.periodFor("2026-11-29", "2026-12-27"), late = { date: "2027-02-01", min: 0 };
+test("extra time within 2 weeks of payday goes on the next payslip", () => {
+  const d = { ...base(), payday: 27 }; // paid 26 Dec: 12 Dec is 14 days before, 11 Dec is 15
+  d.shifts = [X("a", "2026-12-11", 600, 720), X("b", "2026-12-12", 600, 780)];
+  let r = C.due(d, P, late), n = C.due(d, N, late);
+  a.deepEqual([r.minutes, r.pence, r.held.minutes], [120, 2400, 180]);
+  a.deepEqual([n.minutes, n.pence, n.brought.minutes], [180, 3600, 180]);
+  d.payday = 34; // paid a week after the period ends: the cutoff moves a week later
+  a.equal(C.due(d, P, late).minutes, 300); a.equal(C.due(d, N, late).minutes, 0);
+  d.payday = 7; // paid early in the period: 11 Dec misses 6 Dec, makes 3 Jan
+  a.equal(C.due(d, P, late).minutes, 0); a.equal(C.due(d, N, late).minutes, 300);
+});
+test("only the time on top of a usual shift is held over", () => {
+  const d = { ...base(), payday: 27 };
+  d.shifts = [X("a", "2026-12-23", 840, 1140, { usualId: "w", usualDate: "2026-12-23" }), X("b", "2026-12-22", 1080, 1200, { usualId: "t", usualDate: "2026-12-22" }),
+    X("c", "2026-12-20", 390, 700, { usualId: "s", usualDate: "2026-12-20", status: "not_worked" })];
+  a.deepEqual([C.due(d, P, late).minutes, C.due(d, P, late).held.minutes, C.due(d, N, late).minutes], [240 + 120, 60, 60]);
+});
+test("payday survives a backup", () => {
+  const d = { app: "shift-log", v: 1, ...base(), lastBackup: null, payday: 30 };
+  a.deepEqual(C.readBackup(JSON.stringify(d)), d);
+  a.equal(C.readBackup(JSON.stringify({ ...d, payday: "x" })).payday, undefined);
+});

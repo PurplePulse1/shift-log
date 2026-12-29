@@ -30,6 +30,16 @@
     return hit.pence;
   }
 
+  // Extra time worked in the last 2 weeks before a payday misses that payslip and goes on a later one.
+  // data.payday is how many days after a pay period starts its payday falls. Until it's known, the period's last day is used.
+  const CUTOFF = 14;
+  const paydayOf = (data, start) => addDays(start, data.payday === undefined ? PERIOD - 1 : data.payday);
+  function payslipsLater(data, start, date) {
+    let n = 0;
+    while (toDays(paydayOf(data, start)) + n * PERIOD - toDays(date) <= CUTOFF) n++;
+    return n;
+  }
+
   // Saved shifts in the period, plus the usual shifts that nobody has dealt with yet.
   function entries(data, period, now) {
     const out = [];
@@ -40,7 +50,9 @@
       const u = s.usualId && data.usual.find((x) => x.id === s.usualId);
       const changed = !!u && s.status !== "not_worked" &&
         (s.date !== s.usualDate || s.start !== u.start || s.end !== u.end || s.brk !== u.brk);
-      out.push({ ...s, key: "s" + s.id, saved: true, state, extra: !s.usualId, changed });
+      const over = !s.usualId ? paid(s) : u ? Math.max(0, paid(s) - paid(u)) : 0; // minutes on top of his usual ones
+      const later = over && s.status !== "not_worked" ? payslipsLater(data, period.start, s.date) : 0;
+      out.push({ ...s, key: "s" + s.id, saved: true, state, extra: !s.usualId, changed, over, later });
     }
     for (let n = toDays(period.start); n <= toDays(period.end); n++) {
       const date = fromDays(n);
@@ -49,7 +61,7 @@
         if (u.weekday !== weekday(date) || date < u.from || (u.to && date > u.to)) continue;
         if (data.shifts.some((s) => (s.usualId === u.id && s.usualDate === date) || (s.date === date && overlaps(s, u)))) continue;
         const e = { date, start: u.start, end: u.end, brk: u.brk, note: "", usualId: u.id, usualDate: date };
-        out.push({ ...e, key: "u" + u.id + date, saved: false, state: ended(e, now) ? "confirm" : "upcoming", extra: false, changed: false });
+        out.push({ ...e, key: "u" + u.id + date, saved: false, state: ended(e, now) ? "confirm" : "upcoming", extra: false, changed: false, over: 0, later: 0 });
       }
     }
     return out.sort((a, b) => (a.date + String(a.start).padStart(4, "0") < b.date + String(b.start).padStart(4, "0") ? -1 : 1));
@@ -65,6 +77,21 @@
     return { minutes, pence: pence === null ? null : Math.round(pence), worked,
       toConfirm: list.filter((e) => e.state === "confirm").length,
       upcoming: list.filter((e) => e.state === "upcoming").length };
+  }
+
+  // What should be on this period's payslip: hours worked in it, less extra time held over, plus extra time from before.
+  function due(data, period, now) {
+    const list = entries(data, period, now), t = totals(list, data.rates), has = data.rates.length > 0;
+    const sum = (l) => l.reduce((a, e) => ({ minutes: a.minutes + e.over, pence: a.pence + (has ? (e.over * rateOn(data.rates, e.date)) / 60 : 0) }), { minutes: 0, pence: 0 });
+    const held = list.filter((e) => e.state === "worked" && e.later > 0), brought = [];
+    for (let n = 1; n <= 3; n++) {
+      const start = addDays(period.start, -PERIOD * n);
+      if (addDays(start, PERIOD - 1) < data.periodStart) break;
+      brought.push(...entries(data, { start, end: addDays(start, PERIOD - 1) }, now).filter((e) => e.state === "worked" && e.later === n));
+    }
+    const out = sum(held), into = sum(brought), base = list.filter((e) => e.state === "worked").reduce((a, e) => a + (has ? (paid(e) * rateOn(data.rates, e.date)) / 60 : 0), 0);
+    return { ...t, minutes: t.minutes - out.minutes + into.minutes, pence: has ? Math.round(base - out.pence + into.pence) : null,
+      worked: t.worked, held: { ...out, pence: has ? Math.round(out.pence) : null }, brought: { ...into, list: brought } };
   }
 
   const payslipFor = (payslips, period) => payslips.find((p) => p.start >= period.start && p.start <= period.end) || null;
@@ -119,7 +146,7 @@
       typeof s.note === "string" && (s.usualId === null || (id(s.usualId) && isDate(s.usualDate))))) return null;
     if (!all(d.payslips, (p) => isDate(p.start) && int(p.minutes) && (p.pence === null || int(p.pence)))) return null;
     return { app: "shift-log", v: 1, periodStart: d.periodStart, rates: d.rates, usual: d.usual, shifts: d.shifts, payslips: d.payslips,
-      lastBackup: isDate(d.lastBackup) ? d.lastBackup : null };
+      lastBackup: isDate(d.lastBackup) ? d.lastBackup : null, ...(int(d.payday) && d.payday < 56 ? { payday: d.payday } : {}) };
   }
 
   const clock = (m) => { const h = Math.floor(m / 60), n = m % 60; return (h % 12 || 12) + (n ? "." + String(n).padStart(2, "0") : "") + (h < 12 ? "am" : "pm"); };
@@ -137,6 +164,6 @@
   const store = (k, v) => (queue = queue.then(() => kv("readwrite", (s) => s.put(v, k))).catch(() => {}));
   const recall = (k) => kv("readonly", (s) => s.get(k)).catch(() => null);
 
-  const api = { clock, waiting, store, recall, toDays, fromDays, addDays, weekday, isDate, span, paid, overlaps, ended, periodFor, rateOn, entries, totals, payslipFor, compare, reviseUsual, parseHours, parsePounds, readBackup };
+  const api = { clock, waiting, store, recall, toDays, fromDays, addDays, weekday, isDate, span, paid, overlaps, ended, periodFor, rateOn, entries, totals, due, paydayOf, payslipFor, compare, reviseUsual, parseHours, parsePounds, readBackup };
   if (typeof module !== "undefined") module.exports = api; else root.Calc = api;
 })(typeof self !== "undefined" ? self : this);

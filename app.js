@@ -74,7 +74,7 @@
   }
   function card(e) {
     const bits = [e.state === "not_worked" ? "Didn't work" : "", e.extra ? "Extra shift" : e.changed ? "Changed from usual" : "",
-      e.brk ? `${e.brk}m unpaid break` : "", e.note ? esc(e.note) : ""].filter(Boolean).join(" · ");
+      e.brk ? `${e.brk}m unpaid break` : "", e.later ? `${e.extra ? "" : hrs(e.over) + " extra "}${e.extra ? "On" : "on"} ${e.later === 1 ? "the next payslip" : "a later payslip"}` : "", e.note ? esc(e.note) : ""].filter(Boolean).join(" · ");
     const cls = { confirm: "todo", upcoming: "next", not_worked: "off" }[e.state] || "";
     const inner = `<div class="date"><span>${DAYS[C.weekday(e.date)]}</span><b>${+e.date.slice(8)}</b><span>${MONTHS[+e.date.slice(5, 7) - 1]}</span></div>
       <div><div class="when">${times(e)}</div>${bar(e)}${bits ? `<div class="meta">${bits}</div>` : ""}</div><div class="len">${hrs(C.paid(e))}</div>`;
@@ -82,7 +82,7 @@
       ? `<div class="card todo"><div class="shift">${inner}</div><div class="acts"><button class="btn main" data-do="worked" data-key="${e.key}" aria-label="Worked it, ${full(e.date)}">Worked it</button><button class="btn" data-do="edit" data-key="${e.key}" aria-label="Change, ${full(e.date)}">Change</button></div></div>`
       : `<button class="card ${cls}" data-do="edit" data-key="${e.key}"><div class="shift">${inner}</div></button>`;
   }
-  const view = () => { const period = C.periodFor(data.periodStart, at), list = C.entries(data, period, now()); return { period, list, t: C.totals(list, data.rates), slip: C.payslipFor(data.payslips, period) }; };
+  const view = () => { const period = C.periodFor(data.periodStart, at), list = C.entries(data, period, now()); return { period, list, t: C.totals(list, data.rates), d: C.due(data, period, now()), slip: C.payslipFor(data.payslips, period) }; };
   function periodNav(p) {
     const cur = C.periodFor(data.periodStart, today());
     const later = p.start <= cur.start, earlier = p.start > data.periodStart;
@@ -93,23 +93,26 @@
   }
 
   // Expected pay for the shifts confirmed so far, and how it was worked out.
-  function payLine(t, list) {
-    if (t.pence === null) return `<button class="btn wide addrate" data-do="rate">Add your hourly rate to see your pay</button>`;
-    const used = [...new Set(list.filter((e) => e.state === "worked").map((e) => C.rateOn(data.rates, e.date)))];
-    const how = used.length === 1 ? `${hrs(t.minutes)} at ${money(used[0])} an hour, before tax` : used.length ? "Before tax, including your pay rise" : "Before tax";
-    return `<div class="topay"><span>Expected pay to date</span><div class="pay">${money(t.pence)}</div><span>${how}</span></div>`;
+  function payLine(d, list) {
+    const moved = `${d.brought.minutes ? `<span>Includes ${hrs(d.brought.minutes)} extra from before this pay period</span>` : ""}${d.held.minutes ? `<span>${hrs(d.held.minutes)} extra${d.held.pence === null ? "" : ` (${money(d.held.pence)})`} will be on a later payslip</span>` : ""}`;
+    if (d.pence === null) return `${moved ? `<div class="topay">${moved}</div>` : ""}<button class="btn wide addrate" data-do="rate">Add your hourly rate to see your pay</button>`;
+    const used = [...new Set([...list.filter((e) => e.state === "worked"), ...d.brought.list].map((e) => C.rateOn(data.rates, e.date)))];
+    const how = used.length === 1 ? `${hrs(d.minutes)} at ${money(used[0])} an hour, before tax` : used.length ? "Before tax, including your pay rise" : "Before tax";
+    return `<div class="topay"><span>Expected pay to date</span><div class="pay">${money(d.pence)}</div><span>${how}</span>${moved}</div>`;
   }
+  const askPayday = () => (data.payday === undefined ? `<p class="warn">Extra hours worked in the 2 weeks before payday go on the next payslip. <button class="btn wide" data-do="payday" style="margin-top:.625rem">Add your payday</button></p>` : "");
 
   // ---------- screens ----------
   function shiftsScreen() {
-    const { period, list, t } = view(), g = (s) => list.filter((e) => e.state === s);
+    const { period, list, t, d } = view(), g = (s) => list.filter((e) => e.state === s);
     const todo = g("confirm"), next = g("upcoming"), done = list.filter((e) => e.state === "worked" || e.state === "not_worked").reverse();
     const h = Math.floor(t.minutes / 60), m = t.minutes % 60;
     return `${periodNav(period)}
       <section class="hero"><div class="row"><div><span>Hours worked</span><div class="big">${h}<small>h</small>${m ? ` ${m}<small>m</small>` : ""}</div></div>
       </div>
-      ${payLine(t, list)}
+      ${payLine(d, list)}
       <p>${todo.length ? `${plural(todo.length, "shift")} to confirm, not counted yet` : t.worked ? `${plural(t.worked, "shift")} recorded, nothing to confirm` : "Nothing to confirm yet"}</p></section>
+      ${askPayday()}
       ${todo.length ? `<h2>Did you work these?</h2>${todo.map(card).join("")}` : ""}
       ${next.length ? `<h2>Coming up</h2>${next.map(card).join("")}` : ""}
       ${done.length ? `<h2>Recorded</h2>${done.map(card).join("")}` : ""}
@@ -119,31 +122,32 @@
 
   function verdict(t, slip) {
     const c = C.compare(t, slip), bad = c.hours !== "match" ? c.hours : c.pay && c.pay !== "match" ? c.pay : "match";
-    const head = c.hours === "short" ? `Payslip is ${hrs(c.minutes)} short` : c.hours === "over" ? `Payslip shows ${hrs(-c.minutes)} more than you logged`
+    const head = c.hours === "short" ? `Payslip is ${hrs(c.minutes)} short` : c.hours === "over" ? `Payslip shows ${hrs(-c.minutes)} more than expected`
       : c.pay === "short" ? `Hours match, but pay is ${money(c.pence)} short` : c.pay === "over" ? `Hours match, but pay is ${money(-c.pence)} more than expected` : "Your payslip matches";
     const sign = (n, f) => (n === 0 ? f(0) : (n > 0 ? "−" : "+") + f(Math.abs(n)));
     const pay = slip.pence !== null && t.pence !== null;
     return `<section class="verdict ${bad}"><h2>${head}</h2><table><thead><tr><th></th><th>Hours</th>${pay ? "<th>Pay</th>" : ""}</tr></thead><tbody>
-      <tr><th>You logged</th><td>${hrs(t.minutes)}</td>${pay ? `<td>${money(t.pence)}</td>` : ""}</tr>
+      <tr><th>Expected</th><td>${hrs(t.minutes)}</td>${pay ? `<td>${money(t.pence)}</td>` : ""}</tr>
       <tr><th>Payslip</th><td>${hrs(slip.minutes)}</td>${pay ? `<td>${money(slip.pence)}</td>` : ""}</tr>
-      <tr><th>Difference</th><td>${sign(c.minutes, hrs)}</td>${pay ? `<td>${sign(c.pence, money)}</td>` : ""}</tr></tbody></table></section>`;
+      <tr><th>Difference</th><td>${sign(c.minutes, hrs)}</td>${pay ? `<td>${sign(c.pence, money)}</td>` : ""}</tr></tbody></table>${t.brought.minutes ? `<p class="small">Expected includes ${hrs(t.brought.minutes)} extra from before this pay period.</p>` : ""}${t.held.minutes ? `<p class="small">${hrs(t.held.minutes)} extra isn't counted here. It should be on a later payslip.</p>` : ""}</section>`;
   }
   function payslipScreen() {
-    const { period, list, t, slip } = view(), open = period.end >= today();
+    const { period, list, t, d, slip } = view(), open = period.end >= today();
     const cur = C.periodFor(data.periodStart, today()).start, past = [];
     for (let s = C.addDays(cur, -28); s >= data.periodStart && past.length < 60; s = C.addDays(s, -28)) {
-      const p = { start: s, end: C.addDays(s, 27) }, tt = C.totals(C.entries(data, p, now()), data.rates), ps = C.payslipFor(data.payslips, p);
+      const p = { start: s, end: C.addDays(s, 27) }, tt = C.due(data, p, now()), ps = C.payslipFor(data.payslips, p);
       let cls = "", word = "No payslip yet";
       if (ps) { const c = C.compare(tt, ps); cls = c.hours !== "match" ? c.hours : c.pay || "match"; word = { match: "Matches", short: "Short", over: "Over" }[cls]; }
       if (tt.toConfirm) { cls = "todo"; word = `${tt.toConfirm} to confirm`; }
-      past.push(`<button class="card line" data-do="goto" data-start="${s}"><span><strong>${day(s)} – ${day(p.end, true)}</strong><br><span class="soft small">${hrs(tt.minutes)} logged</span></span><span class="tag ${cls}">${word}</span></button>`);
+      past.push(`<button class="card line" data-do="goto" data-start="${s}"><span><strong>${day(s)} – ${day(p.end, true)}</strong><br><span class="soft small">${hrs(tt.minutes)} expected</span></span><span class="tag ${cls}">${word}</span></button>`);
     }
     return `${periodNav(period)}
-      ${slip ? verdict(t, slip) : `<section class="hero"><span>You logged</span><div class="big">${hrs(t.minutes)}</div>${payLine(t, list)}</section>`}
+      ${slip ? verdict(d, slip) : `<section class="hero"><span>You logged</span><div class="big">${hrs(t.minutes)}</div>${payLine(d, list)}</section>`}
+      ${askPayday()}
       ${t.toConfirm ? `<p class="warn">${plural(t.toConfirm, "shift")} still to confirm, so your logged hours may be too low. <button class="btn wide" data-do="toshifts" style="margin-top:.625rem">Confirm shifts</button></p>` : ""}
       ${open ? `<p class="warn">This pay period runs until ${full(period.end)}. Check the payslip once it's finished.</p>` : ""}
       <form data-form="payslip" novalidate><h2>From your payslip</h2>
-        <label for="ph">Hours paid<span class="hint" style="display:block">Hours you worked, as printed, such as 45.5. Leave out holiday hours.</span></label>
+        <label for="ph">Hours paid<span class="hint" style="display:block">All hours worked, as printed, including extra ones, such as 45.5. Leave out holiday hours.</span></label>
         <input id="ph" name="hours" inputmode="decimal" autocomplete="off" value="${slip ? +(slip.minutes / 60).toFixed(2) : ""}">
         <label for="pp">Pay for those hours<span class="hint" style="display:block">Before tax, in pounds. You can leave this blank.</span></label>
         <input id="pp" name="pay" inputmode="decimal" autocomplete="off" value="${slip && slip.pence !== null ? (slip.pence / 100).toFixed(2) : ""}">
@@ -163,6 +167,7 @@
       <h2>Hourly rate</h2>${rates.map((r) => `<button class="card line" data-do="rate" data-from="${r.from}"><span><strong>${money(r.pence)}</strong> an hour</span><span class="soft small">from ${day(r.from, true)}</span></button>`).join("")}
       <button class="btn wide" data-do="rate">${rates.length ? "Add a pay rise" : "Add your hourly rate"}</button>
       <h2>Pay periods</h2><button class="card line" data-do="start"><span><strong>First pay period started</strong><br><span class="soft">Every 4 weeks from this date</span></span><span>${day(data.periodStart, true)}</span></button>
+      <button class="card line" data-do="payday"><span><strong>Payday</strong><br><span class="soft">Extra hours in the 2 weeks before it go on the next payslip</span></span><span>${data.payday === undefined ? "Add" : day(C.paydayOf(data, C.periodFor(data.periodStart, today()).start), true)}</span></button>
       ${reminderSection()}
       <h2>Backup</h2><p class="soft small">Your shifts are saved only on this phone. If you lose it or delete the app, a backup is the only way to get them back.</p>
       <p style="margin:.5rem 0 .75rem">Last backup: <strong>${data.lastBackup ? day(data.lastBackup, true) : "never"}</strong></p>
@@ -291,8 +296,21 @@
       change("Pay periods updated", () => {
         const old = data.periodStart;
         data.usual.forEach((u) => { if (u.from === old) u.from = d; });
+        if (data.payday !== undefined) { // keep payday on the same date
+          const move = ((C.toDays(old) - C.toDays(d) + 14) % 28 + 28) % 28 - 14;
+          data.payday = Math.min(55, Math.max(0, data.payday + move));
+        }
         data.periodStart = d; at = today();
       });
+    });
+  }
+  function editPayday() {
+    const p = C.periodFor(data.periodStart, today());
+    openSheet(`<h1>Payday</h1><p class="soft" style="margin-top:.375rem">The day you're paid for ${day(p.start)} – ${day(p.end, true)}. It then repeats every 4 weeks.</p><label for="pd">Payday</label><input id="pd" name="payday" type="date" value="${data.payday === undefined ? "" : C.paydayOf(data, p.start)}">`, (f) => {
+      const d = f.elements.payday.value; if (!C.isDate(d)) return "Enter the date you're paid.";
+      const n = C.toDays(d) - C.toDays(p.start);
+      if (n < 0 || n > 55) return `Enter a date from ${day(p.start)} to ${day(C.addDays(p.start, 55))}.`;
+      change("Payday saved", () => { data.payday = n; });
     });
   }
 
@@ -362,11 +380,12 @@
     if (await send(`shift-log-backup-${day0}.json`, JSON.stringify({ ...data, lastBackup: day0 }, null, 1))) { data.lastBackup = day0; save(); render(); toast("Backup saved"); }
   }
   function shareCheck() {
-    const { period, list, t, slip } = view(), c = C.compare(t, slip);
-    const rows = list.filter((e) => e.state === "worked").map((e) => `${DAYS[C.weekday(e.date)]} ${day(e.date)}: ${times(e)}${e.brk ? ` (${e.brk}m break)` : ""} = ${hrs(C.paid(e))}`);
+    const { period, list, d: t, slip } = view(), c = C.compare(t, slip);
+    const rows = list.filter((e) => e.state === "worked").map((e) => `${DAYS[C.weekday(e.date)]} ${day(e.date)}: ${times(e)}${e.brk ? ` (${e.brk}m break)` : ""} = ${hrs(C.paid(e))}${e.later ? ` (${hrs(e.over)} on a later payslip)` : ""}`);
+    for (const e of t.brought.list) rows.push(`From before: ${DAYS[C.weekday(e.date)]} ${day(e.date)}, ${hrs(e.over)} extra`);
     const diff = c.hours === "match" ? "Hours match" : `Payslip is ${hrs(Math.abs(c.minutes))} ${c.hours === "short" ? "short" : "over"}`;
     const pay = c.pence === null ? "" : `\nPay expected ${money(t.pence)}, payslip ${money(slip.pence)}`;
-    send(null, `Pay period ${day(period.start)} to ${day(period.end, true)}\n\n${rows.join("\n")}\n\nLogged ${hrs(t.minutes)}, payslip ${hrs(slip.minutes)}\n${diff}${pay}`, "Payslip check");
+    send(null, `Pay period ${day(period.start)} to ${day(period.end, true)}\n\n${rows.join("\n")}\n\nExpected ${hrs(t.minutes)}, payslip ${hrs(slip.minutes)}\n${diff}${pay}`, "Payslip check");
   }
   file.onchange = async () => {
     const f = file.files[0]; file.value = ""; if (!f) return;
@@ -387,7 +406,7 @@
     edit(b) { const e = view().list.find((x) => x.key === b.dataset.key); if (e) editShift(e); },
     worked(b) { const e = view().list.find((x) => x.key === b.dataset.key); if (e) change("Recorded", () => putShift(e, { status: "worked" })); },
     usual(b) { if (!data) keepDraft(); editUsual(b.dataset.i === undefined ? undefined : +b.dataset.i); },
-    rate(b) { editRate(b.dataset.from); }, start: editStart, backup, share: shareCheck,
+    rate(b) { editRate(b.dataset.from); }, start: editStart, payday: editPayday, backup, share: shareCheck,
     remindon: remindOn, remindoff: remindOff, remindsend: remindSend,
     restore() { file.click(); },
     clearslip() { const p = view().period; change("Payslip figures removed", () => { data.payslips = data.payslips.filter((x) => !(x.start >= p.start && x.start <= p.end)); }); },
